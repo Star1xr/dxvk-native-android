@@ -894,7 +894,10 @@ namespace dxvk {
     // Recreate swap chain if the previous present call failed
     VkResult status = m_device->waitForSubmission(&m_presentStatus);
 
-    if (status != VK_SUCCESS)
+    // VK_SUBOPTIMAL_KHR is not a failure. On Android the surface is usually rotated
+    // relative to the identity pre-transform, so every present reports it. Treating
+    // it as an error recreated the swap chain every single frame (huge slowdown).
+    if (status != VK_SUCCESS && status != VK_SUBOPTIMAL_KHR)
       RecreateSwapChain(m_vsync);
   }
 

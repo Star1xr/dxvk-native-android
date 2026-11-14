@@ -821,6 +821,46 @@ namespace dxvk {
       m_modes.push_back(mode);
     }
 
+#ifdef __ANDROID__
+    // Android reports exactly one display mode (the native panel). The game renders into
+    // a back buffer of any size and DXVK scales it to the window, so offer a list of
+    // smaller render resolutions as well (never larger than the native one).
+    if (!m_modes.empty()) {
+      const D3DDISPLAYMODEEX native = m_modes.back();
+      DWORD maxW = 0, maxH = 0;
+      for (const auto& m : m_modes) {
+        if (m.Width * m.Height > maxW * maxH) { maxW = m.Width; maxH = m.Height; }
+      }
+
+      static const DWORD common[][2] = {
+        { 640, 480 }, { 800, 600 }, { 1024, 768 }, { 1280, 720 }, { 1280, 800 },
+        { 1366, 768 }, { 1600, 900 }, { 1600, 1200 }, { 1920, 1080 }, { 1920, 1200 },
+        { 2048, 1536 }, { 2560, 1440 }, { 2560, 1600 },
+      };
+
+      auto addMode = [&](DWORD w, DWORD h) {
+        if (w < 640 || h < 480 || w > maxW || h > maxH)
+          return;
+        for (const auto& m : m_modes)
+          if (m.Width == w && m.Height == h)
+            return;
+        D3DDISPLAYMODEEX mode = native;
+        mode.Width  = w;
+        mode.Height = h;
+        m_modes.push_back(mode);
+      };
+
+      for (const auto& c : common)
+        addMode(c[0], c[1]);
+
+      // Same aspect ratio as the panel
+      for (DWORD h : { 480u, 540u, 600u, 720u, 810u, 900u, 1080u, 1200u, 1440u }) {
+        DWORD w = ((h * maxW + maxH / 2) / maxH) & ~1u;
+        addMode(w, h);
+      }
+    }
+#endif
+
     // Sort display modes by width, height and refresh rate,
     // in that order. Some games rely on correct ordering.
     std::sort(m_modes.begin(), m_modes.end(),
