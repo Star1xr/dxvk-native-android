@@ -825,12 +825,31 @@ namespace dxvk {
     // Android reports exactly one display mode (the native panel). The game renders into
     // a back buffer of any size and DXVK scales it to the window, so offer a list of
     // smaller render resolutions as well (never larger than the native one).
-    if (!m_modes.empty()) {
-      const D3DDISPLAYMODEEX native = m_modes.back();
+    {
+      // SDL may report modes in a pixel format other than 32 bpp (they were skipped above) or none
+      // at all, so take the native size from the current display mode as well.
+      wsi::WsiMode curMode = { };
+      D3DDISPLAYMODEEX native = { };
+      native.Size             = sizeof(D3DDISPLAYMODEEX);
+      native.RefreshRate      = 60;
+      native.Format           = static_cast<D3DFORMAT>(Format);
+      native.ScanLineOrdering = D3DSCANLINEORDERING_PROGRESSIVE;
+
       DWORD maxW = 0, maxH = 0;
+      if (wsi::getCurrentDisplayMode(GetDefaultMonitor(), &curMode)) {
+        maxW = curMode.width;
+        maxH = curMode.height;
+        if (curMode.refreshRate.denominator != 0)
+          native.RefreshRate = curMode.refreshRate.numerator / curMode.refreshRate.denominator;
+      }
       for (const auto& m : m_modes) {
         if (m.Width * m.Height > maxW * maxH) { maxW = m.Width; maxH = m.Height; }
       }
+      native.Width  = maxW;
+      native.Height = maxH;
+      Logger::info(str::format("D3D9: Android display modes: native ", maxW, "x", maxH));
+      if (maxW == 0 || maxH == 0)
+        maxW = maxH = 0;
 
       static const DWORD common[][2] = {
         { 640, 480 }, { 800, 600 }, { 1024, 768 }, { 1280, 720 }, { 1280, 800 },
@@ -850,11 +869,16 @@ namespace dxvk {
         m_modes.push_back(mode);
       };
 
-      for (const auto& c : common)
-        addMode(c[0], c[1]);
+      if (maxW && maxH) {
+        addMode(maxW, maxH);
+        for (const auto& c : common)
+          addMode(c[0], c[1]);
+      }
 
       // Same aspect ratio as the panel
       for (DWORD h : { 480u, 540u, 600u, 720u, 810u, 900u, 1080u, 1200u, 1440u }) {
+        if (!maxW || !maxH)
+          break;
         DWORD w = ((h * maxW + maxH / 2) / maxH) & ~1u;
         addMode(w, h);
       }
